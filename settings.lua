@@ -194,9 +194,10 @@ function frame:OnEvent(event, addonName, ...)
 			["name"] = "LocMessages",
 			["icon"] = LocMessages:GetAddonIcon(),
 			["dbtab"] = LOCTABPC,
-			["vTT"] = {{format("|T%s:16:16:0:0|t LossOfControlMessages", LocMessages:GetAddonIcon()),"v" .. LocMessages:GetVersion()}, {LocMessages:Trans("LID_LEFTCLICK"), LocMessages:Trans("LID_OPENSETTINGS")}, {LocMessages:Trans("LID_RIGHTCLICK"), LocMessages:Trans("LID_HIDEMINIMAPBUTTON")}},
+			["vTT"] = {{format("|T%s:16:16:0:0|t LossOfControlMessages", LocMessages:GetAddonIcon()),"v" .. LocMessages:GetVersion()}, {LocMessages:Trans("LID_LEFTCLICK"), LocMessages:Trans("LID_OPENSETTINGS")}, {LocMessages:Trans("LID_RIGHTCLICK"), LocMessages:Trans("LID_OPENSETTINGS")}, {LocMessages:Trans("LID_SHIFTRIGHTCLICK"), LocMessages:Trans("LID_HIDEMINIMAPBUTTON")}},
 			["funcL"] = function() LocMessages:ToggleSettings() end,
-			["funcR"] = function()
+			["funcR"] = function() LocMessages:ToggleSettings() end,
+			["funcSR"] = function()
 				LocMessages:SV(LOCTABPC, "MMBTN", false)
 				LocMessages:MSG("Minimap Button is now hidden.")
 				LocMessages:HideMMBtn("LocMessages")
