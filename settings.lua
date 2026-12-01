@@ -1,9 +1,107 @@
 -- By D4KiR
 local AddonName, LocMessages = ...
 local locset = nil
-local DEFAULT_WIDTH = 520
+local DEFAULT_WIDTH = 640
 local DEFAULT_HEIGHT = 520
 local DEFAULT_PREFIX = "[LOC]"
+local ADDED = "2026-12-01"
+local LANGUAGES = {{"English", "enUS"}, {"Deutsch", "deDE"}, {"Español (España)", "esES"}, {"Español (México)", "esMX"}, {"Français", "frFR"}, {"Italiano", "itIT"}, {"한국어", "koKR"}, {"Português (Brasil)", "ptBR"}, {"Русский", "ruRU"}, {"简体中文", "zhCN"}, {"繁體中文", "zhTW"}}
+local languageNames = {}
+for _, info in ipairs(LANGUAGES) do
+	languageNames[info[2]] = info[1]
+end
+
+function LocMessages:GetLanguage()
+	local lang = type(LOCTABPC) == "table" and LOCTABPC["LANGUAGE"] or nil
+	if lang ~= nil and languageNames[lang] ~= nil then return lang end
+	if languageNames[GetLocale()] ~= nil then return GetLocale() end
+	return "enUS"
+end
+
+LocMessages.LibTrans = LocMessages.Trans
+function LocMessages:Trans(key, lang, ...)
+	return LocMessages.LibTrans(self, key, lang or LocMessages:GetLanguage(), ...)
+end
+
+function LocMessages:SetLanguage(lang)
+	if languageNames[lang] == nil or lang == LocMessages:GetLanguage() then return end
+	LOCTABPC = LOCTABPC or {}
+	if lang == GetLocale() then
+		LOCTABPC["LANGUAGE"] = nil
+	else
+		LOCTABPC["LANGUAGE"] = lang
+	end
+
+	LocMessages:RefreshLanguage()
+end
+
+function LocMessages:RefreshLanguage()
+	if locset ~= nil then
+		locset:RefreshLanguage()
+		if locset.locRefreshLanguageButton then locset.locRefreshLanguageButton() end
+	end
+
+	if LocMessages.WhatsNew then LocMessages.WhatsNew:RefreshLanguage() end
+end
+
+local function LanguageMenu(_, root)
+	root:CreateTitle(LocMessages:Trans("LID_LANGUAGE"))
+	for _, info in ipairs(LANGUAGES) do
+		local lang = info[2]
+		root:CreateRadio(format("%s (%s)", info[1], lang), function() return LocMessages:GetLanguage() == lang end, function() LocMessages:SetLanguage(lang) end)
+	end
+end
+
+function LocMessages:AddLanguageButton(win)
+	local parent = win.titleBar or win
+	local button
+	if LocMessages:GetWoWBuild() == "RETAIL" and LocMessages:CheckTemplates("WowStyle1DropdownTemplate") then
+		button = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
+		button:SetScale(0.8)
+		button:SetSize(162.5, 25)
+		button:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, -1.25)
+		button:SetSelectionText(function() return languageNames[LocMessages:GetLanguage()] end)
+		button:SetTooltip(function(tooltip) tooltip:SetText(LocMessages:Trans("LID_LANGUAGE")) end)
+		button:SetupMenu(LanguageMenu)
+	else
+		button = LocMessages:CreateButton(nil, parent)
+		button:SetSize(130, 20)
+		button:SetPoint("TOPLEFT", parent, "TOPLEFT", 7, -2)
+		button.Arrow = button:CreateTexture(nil, "OVERLAY")
+		button.Arrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
+		button.Arrow:SetSize(16, 16)
+		button.Arrow:SetPoint("RIGHT", button, "RIGHT", -2, 0)
+		button:SetScript("OnClick", function(sel)
+			if MenuUtil and MenuUtil.CreateContextMenu then
+				MenuUtil.CreateContextMenu(sel, LanguageMenu)
+			else
+				local current = 1
+				for index, info in ipairs(LANGUAGES) do
+					if info[2] == LocMessages:GetLanguage() then current = index end
+				end
+
+				LocMessages:SetLanguage(LANGUAGES[current % #LANGUAGES + 1][2])
+			end
+		end)
+
+		button:SetScript("OnEnter", function(sel)
+			GameTooltip:SetOwner(sel, "ANCHOR_RIGHT")
+			GameTooltip:SetText(LocMessages:Trans("LID_LANGUAGE"))
+			GameTooltip:Show()
+		end)
+
+		button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	end
+
+	local function RefreshButton()
+		button:SetText(languageNames[LocMessages:GetLanguage()])
+	end
+
+	RefreshButton()
+	win.Language = button
+	return RefreshButton
+end
+
 function LocMessages:ToggleSettings()
 	if locset == nil then return end
 	locset:Toggle()
@@ -50,12 +148,13 @@ local function AddCheckbox(key, default, func)
 	})
 end
 
-local function AddEditbox(key, default, label, search)
+local function AddEditbox(key, default, label, search, maxLetters, added)
 	locset:AddEditbox({
 		["label"] = label or ("LID_" .. key),
 		["search"] = search or key,
+		["added"] = added,
 		["value"] = LocMessages:GetConfig(key, default),
-		["maxLetters"] = 20,
+		["maxLetters"] = maxLetters or 20,
 		["func"] = function(value) LOCTABPC[key] = value end
 	})
 end
@@ -70,22 +169,25 @@ end
 
 function LocMessages:InitSetting()
 	LOCTABPC = LOCTABPC or {}
+	LocMessages:InitWhatsNew()
 	locset = LocMessages:CreateUIWindow({
 		["name"] = "LossOfControlMessagesSettings",
 		["pTab"] = {"CENTER"},
 		["width"] = LocMessages:GetConfig("WINDOWWIDTH", DEFAULT_WIDTH),
 		["height"] = LocMessages:GetConfig("WINDOWHEIGHT", DEFAULT_HEIGHT),
-		["minWidth"] = 360,
+		["minWidth"] = 460,
 		["minHeight"] = 240,
+		["navigation"] = true,
 		["onResize"] = function(width, height)
 			LOCTABPC["WINDOWWIDTH"] = width
 			LOCTABPC["WINDOWHEIGHT"] = height
 		end,
 		["getCollapsed"] = function(key) return GetCollapsed(key) end,
 		["setCollapsed"] = function(key, collapsed) SetCollapsed(key, collapsed) end,
-		["title"] = format("|T%s:16:16:0:0|t LossOfControlMessages by |cff55d2ffD4KiR |T132115:16:16:0:0|t v%s", LocMessages:GetAddonIcon(), LocMessages:GetVersion())
+		["title"] = LocMessages:GetSettingsTitle()
 	})
 
+	locset.locRefreshLanguageButton = LocMessages:AddLanguageButton(locset)
 	locset:SuspendLayout()
 	locset:AddSearch()
 	AddCategory("GENERAL")
@@ -96,6 +198,8 @@ function LocMessages:InitSetting()
 			LocMessages:HideMMBtn("LocMessages")
 		end
 	end)
+
+	if LocMessages.WhatsNew then LocMessages.WhatsNew:AddSettingsCheckbox(locset, ADDED) end
 
 	AddCheckbox("printnothing", false)
 	AddCategory("LOCTYPES")
@@ -120,6 +224,7 @@ function LocMessages:InitSetting()
 	AddCheckbox("showlocemote", true)
 	AddCheckbox("showdispelltype", true)
 	AddCheckbox("showsecretfallback", false)
+	AddEditbox("secretfallbacktext", "", nil, nil, 100, ADDED)
 	AddCheckbox("showinenglishonly", false)
 	locset:AddDropdown({
 		["label"] = "LID_channelchat",
@@ -165,6 +270,24 @@ function LocMessages:InitSetting()
 	LocMessages:AddSlash("locm", LocMessages.ToggleSettings)
 	LocMessages:AddSlash("locmsg", LocMessages.ToggleSettings)
 	LocMessages:AddSlash("locmessages", LocMessages.ToggleSettings)
+	C_Timer.After(2, function() LocMessages.WhatsNew:ShowIfNew() end)
+end
+
+function LocMessages:GetSettingsTitle()
+	return format("|T%s:16:16:0:0|t LossOfControlMessages by |cff55d2ffD4KiR |T132115:16:16:0:0|t v%s", LocMessages:GetAddonIcon(), LocMessages:GetVersion())
+end
+
+function LocMessages:InitWhatsNew()
+	if LocMessages.WhatsNew then return end
+	LOCTABPC["WHATSNEW"] = LOCTABPC["WHATSNEW"] or {}
+	LocMessages.WhatsNew = LocMessages:CreateUIWhatsNew({
+		["name"] = "LossOfControlMessagesWhatsNew",
+		["title"] = LocMessages:GetSettingsTitle(),
+		["db"] = LOCTABPC["WHATSNEW"],
+		["since"] = ADDED,
+		["getSettings"] = function() return locset end,
+		["addLanguageButton"] = function(win) return LocMessages:AddLanguageButton(win) end
+	})
 end
 
 local LOCloaded = false

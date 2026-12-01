@@ -193,7 +193,10 @@ function LocMessages:SendSecretFallback()
 
 	secretFallbackNext = GetTime() + 5
 	if LocMessages:GetConfig("showlocchat", true) and LocMessages:AllowedTo() then
-		if LocMessages:GetConfig("showinenglishonly", false) then
+		local customText = LocMessages:GetConfig("secretfallbacktext", "")
+		if type(customText) == "string" and strtrim(customText) ~= "" then
+			LocMessages:ToCurrentChat(strtrim(customText))
+		elseif LocMessages:GetConfig("showinenglishonly", false) then
 			LocMessages:ToCurrentChat("Lost control!")
 		else
 			LocMessages:ToCurrentChat(LocMessages:Trans("LID_locsecret"))
