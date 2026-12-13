@@ -353,13 +353,11 @@ end
 
 cmds["!loc help"] = cmds["!loc"]
 cmds["!loc off"] = function()
-	LocMessages:GetConfig("printnothing", true)
-	LOCTABPC["printnothing"] = true
+	LocMessages:SetConfig("printnothing", true)
 	LocMessages:MSG("Turned off")
 end
 
 cmds["!loc on"] = function()
-	LocMessages:GetConfig("printnothing", false)
-	LOCTABPC["printnothing"] = false
+	LocMessages:SetConfig("printnothing", false)
 	LocMessages:MSG("Turned on")
 end
