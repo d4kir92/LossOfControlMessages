@@ -692,6 +692,7 @@ function LocMessages:InitSetting()
 	locset.locRefreshLanguageButton = LocMessages:AddLanguageButton(locset)
 	locset:SuspendLayout()
 	locset:AddSearch()
+	locset:AddDiscordFooter("https://discord.gg/erdUqggk2P")
 	AddCategory("GENERAL")
 	AddCheckbox("MMBTN", true, function(value)
 		if value then
