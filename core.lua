@@ -1,7 +1,155 @@
 -- By D4KiR
 local _, LocMessages = ...
+local function IsSecretClient()
+	return (LocMessages.IsForever and LocMessages:IsForever()) or (LocMessages.GetWoWBuildNr and LocMessages:GetWoWBuildNr() >= 120000)
+end
+
+local function IsRestrictionActive(kind)
+	if kind == nil or C_RestrictedActions == nil then return false end
+	if type(C_RestrictedActions.GetAddOnRestrictionState) == "function" then
+		local ok, state = pcall(C_RestrictedActions.GetAddOnRestrictionState, kind)
+		if not ok or LocMessages:IsSecret(state) then return true end
+		local inactive = Enum and Enum.AddOnRestrictionState and Enum.AddOnRestrictionState.Inactive or 0
+
+		return state ~= inactive
+	end
+
+	if type(C_RestrictedActions.IsAddOnRestrictionActive) == "function" then
+		local ok, active = pcall(C_RestrictedActions.IsAddOnRestrictionActive, kind)
+		if not ok or LocMessages:IsSecret(active) then return true end
+
+		return active == true
+	end
+
+	return false
+end
+
 local function IsChatMessagingLocked()
-	return C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()
+	if C_ChatInfo ~= nil and type(C_ChatInfo.InChatMessagingLockdown) == "function" then
+		local ok, locked = pcall(C_ChatInfo.InChatMessagingLockdown)
+		if not ok or LocMessages:IsSecret(locked) or locked == true then return true end
+	end
+
+	if C_RestrictedActions ~= nil and Enum ~= nil and Enum.AddOnRestrictionType ~= nil then
+		local types = Enum.AddOnRestrictionType
+		if IsRestrictionActive(types.Chat) or IsRestrictionActive(types.Encounter) or IsRestrictionActive(types.ChallengeMode) or IsRestrictionActive(types.PvPMatch) then return true end
+	end
+
+	return false
+end
+
+local function IsPlayerInCombat()
+	if InCombatLockdown and InCombatLockdown() then return true end
+	if type(UnitAffectingCombat) == "function" then
+		local ok, inCombat = pcall(UnitAffectingCombat, "player")
+		if not ok or LocMessages:IsSecret(inCombat) or inCombat == true then return true end
+	end
+
+	return false
+end
+
+local function ResolveAutoChannel()
+	if LE_PARTY_CATEGORY_INSTANCE ~= nil and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
+		return "INSTANCE_CHAT"
+	elseif IsInRaid() then
+		return "RAID"
+	elseif IsInGroup() then
+		return "PARTY"
+	end
+
+	return nil
+end
+
+local function CanSendInContext(inInstance, debugPrefix)
+	if GetNumGroupMembers() <= 0 and GetNumSubgroupMembers() <= 0 then
+		if debugPrefix then LocMessages:Debug(debugPrefix .. ": not in a group") end
+
+		return false
+	end
+
+	local inArena = IsActiveBattlefieldArena and IsActiveBattlefieldArena()
+	local inBg = (inArena == nil or inArena == false) and UnitInBattleground("player")
+	local inRaid = UnitInRaid("player")
+	if LocMessages:GetConfig("printnothing", false) == true then
+		if debugPrefix then LocMessages:Debug(debugPrefix .. ": messages turned off") end
+
+		return false
+	elseif inArena and LocMessages:GetConfig("showinarenas", true) == false then
+		if debugPrefix then LocMessages:Debug(debugPrefix .. ": disabled in arenas") end
+
+		return false
+	elseif inBg and LocMessages:GetConfig("showinbgs", false) == false then
+		if debugPrefix then LocMessages:Debug(debugPrefix .. ": disabled in battlegrounds") end
+
+		return false
+	elseif inRaid and LocMessages:GetConfig("showinraids", false) == false then
+		if debugPrefix then LocMessages:Debug(debugPrefix .. ": disabled in raids") end
+
+		return false
+	elseif not inInstance and LocMessages:GetConfig("showoutsideofinstance", false) == false then
+		if debugPrefix then LocMessages:Debug(debugPrefix .. ": disabled outside of instances") end
+
+		return false
+	end
+
+	if UnitGroupRolesAssigned and LocMessages:GetWoWBuildNr() > 19999 then
+		local role = UnitGroupRolesAssigned("PLAYER")
+		if role == "HEALER" and not LocMessages:GetConfig("showashealer", true) then
+			if debugPrefix then LocMessages:Debug(debugPrefix .. ": disabled for role HEALER") end
+
+			return false
+		elseif role == "DAMAGER" and not LocMessages:GetConfig("showasdamager", false) then
+			if debugPrefix then LocMessages:Debug(debugPrefix .. ": disabled for role DAMAGER") end
+
+			return false
+		elseif role == "TANK" and not LocMessages:GetConfig("showastank", false) then
+			if debugPrefix then LocMessages:Debug(debugPrefix .. ": disabled for role TANK") end
+
+			return false
+		end
+	end
+
+	return true
+end
+
+local function SendHelpEmote()
+	if not LocMessages:GetConfig("showlocemote", true) or not LocMessages:AllowedTo() then return end
+	if IsChatMessagingLocked() then
+		LocMessages:Debug("Emote not sent: chat messaging lockdown active (Blizzard restriction)")
+
+		return
+	end
+
+	local inInstance = IsInInstance()
+	if not CanSendInContext(inInstance, "Emote not sent") then return end
+	if IsSecretClient() then
+		if IsPlayerInCombat() then
+			LocMessages:Debug("Emote not sent: restricted in combat on secret client")
+
+			return
+		end
+
+		if C_RestrictedActions ~= nil and Enum ~= nil and Enum.AddOnRestrictionType ~= nil then
+			local types = Enum.AddOnRestrictionType
+			if IsRestrictionActive(types.Combat) or IsRestrictionActive(types.Map) then
+				LocMessages:Debug("Emote not sent: combat/map addon restriction active")
+
+				return
+			end
+		end
+
+		if not inInstance then
+			LocMessages:Debug("Emote not sent: restricted outside instance on secret client")
+
+			return
+		end
+	end
+
+	if C_ChatInfo ~= nil and type(C_ChatInfo.PerformEmote) == "function" then
+		C_ChatInfo.PerformEmote("helpme")
+	elseif type(DoEmote) == "function" then
+		DoEmote("helpme")
+	end
 end
 
 function LocMessages:AllowedTo()
@@ -37,91 +185,51 @@ function LocMessages:ToCurrentChat(msg)
 		return
 	end
 
-	local _channel = "AUTO"
-	local inInstance, _ = IsInInstance()
-	local role = ""
-	if GetSpecialization and GetSpecializationRole then
-		local id = GetSpecialization()
-		if id ~= nil then
-			role = GetSpecializationRole(id)
-		end
+	if msg == nil or LocMessages:IsSecret(msg) then
+		LocMessages:Debug("Not sent: message is nil or secret")
+
+		return
 	end
 
-	local canUseRole = false
-	if UnitGroupRolesAssigned and LocMessages:GetWoWBuildNr() > 19999 then
-		canUseRole = true
-		role = UnitGroupRolesAssigned("PLAYER")
+	local inInstance = IsInInstance()
+	if not CanSendInContext(inInstance, "Not sent") then return false end
+	local _channel = LocMessages:GetConfig("channelchat", "AUTO")
+	if _channel == "AUTO" then
+		_channel = ResolveAutoChannel()
+	elseif (_channel == "SAY" or _channel == "YELL") and not inInstance then
+		local fallback = ResolveAutoChannel()
+		LocMessages:Debug("Fallback from " .. tostring(_channel) .. " outside instance to " .. tostring(fallback))
+		_channel = fallback
 	end
 
-	if LocMessages:GetConfig("channelchat", "AUTO") == "AUTO" then
-		if IsInRaid() then
-			_channel = "RAID"
-		elseif IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
-			_channel = "INSTANCE_CHAT"
-		elseif IsInGroup() then
-			_channel = "PARTY"
-		end
-	else
-		_channel = LocMessages:GetConfig("channelchat", "AUTO")
+	if type(_channel) ~= "string" or _channel == "" or _channel == "AUTO" or LocMessages:IsSecret(_channel) then
+		LocMessages:Debug("Not sent: no valid chat channel")
+
+		return
 	end
 
 	local prefix = LocMessages:GetConfig("prefix", "[LOC]")
 	local suffix = LocMessages:GetConfig("suffix", "")
-	if prefix ~= "" and prefix ~= " " then
-		prefix = prefix .. " "
-	elseif prefix == " " then
+	if type(prefix) ~= "string" or prefix == " " then
 		prefix = ""
+	elseif prefix ~= "" then
+		prefix = prefix .. " "
 	end
 
-	if suffix ~= "" and suffix ~= " " then
-		suffix = " " .. suffix
-	elseif suffix == " " then
+	if type(suffix) ~= "string" or suffix == " " then
 		suffix = ""
+	elseif suffix ~= "" then
+		suffix = " " .. suffix
 	end
 
 	local mes = prefix .. msg .. suffix
-	if GetNumGroupMembers() > 0 or GetNumSubgroupMembers() > 0 then
-		local inArena = IsActiveBattlefieldArena and IsActiveBattlefieldArena()
-		local inBg = (inArena == nil or inArena == false) and UnitInBattleground("player")
-		local inRaid = UnitInRaid("player")
-		if LocMessages:GetConfig("printnothing", false) == true then
-			LocMessages:Debug("Not sent: messages turned off")
-		elseif inArena and LocMessages:GetConfig("showinarenas", true) == false then
-			LocMessages:Debug("Not sent: disabled in arenas")
-		elseif inBg and LocMessages:GetConfig("showinbgs", false) == false then
-			LocMessages:Debug("Not sent: disabled in battlegrounds")
-		elseif inRaid and LocMessages:GetConfig("showinraids", false) == false then
-			LocMessages:Debug("Not sent: disabled in raids")
-		elseif not inInstance and LocMessages:GetConfig("showoutsideofinstance", false) == false then
-			LocMessages:Debug("Not sent: disabled outside of instances")
-		else
-			if canUseRole then
-				if role == "HEALER" and not LocMessages:GetConfig("showashealer", true) then
-					LocMessages:Debug("Not sent: disabled for role HEALER")
-
-					return false
-				elseif role == "DAMAGER" and not LocMessages:GetConfig("showasdamager", false) then
-					LocMessages:Debug("Not sent: disabled for role DAMAGER")
-
-					return false
-				elseif role == "TANK" and not LocMessages:GetConfig("showastank", false) then
-					LocMessages:Debug("Not sent: disabled for role TANK")
-
-					return false
-				end
-			end
-
-			if mes ~= nil then
-				LocMessages:Debug("Sending to " .. tostring(_channel) .. ": " .. LocMessages:DebugValue(mes))
-				if C_ChatInfo and C_ChatInfo.SendChatMessage then
-					C_ChatInfo.SendChatMessage(mes, _channel)
-				else
-					SendChatMessage(mes, _channel)
-				end
-			end
+	if mes ~= nil and not LocMessages:IsSecret(mes) then
+		LocMessages:Debug("Sending to " .. tostring(_channel) .. ": " .. LocMessages:DebugValue(mes))
+		if C_ChatInfo and C_ChatInfo.SendChatMessage then
+			C_ChatInfo.SendChatMessage(mes, _channel)
+		elseif SendChatMessage then
+			SendChatMessage(mes, _channel)
 		end
-	else
-		LocMessages:Debug("Not sent: not in a group")
 	end
 end
 
@@ -203,13 +311,7 @@ function LocMessages:SendSecretFallback()
 		end
 	end
 
-	if LocMessages:GetConfig("showlocemote", true) and LocMessages:AllowedTo() and not IsChatMessagingLocked() then
-		if C_ChatInfo and C_ChatInfo.PerformEmote then
-			C_ChatInfo.PerformEmote("helpme")
-		else
-			DoEmote("helpme")
-		end
-	end
+	SendHelpEmote()
 end
 
 local locs = {}
@@ -311,13 +413,7 @@ f_loc:SetScript(
 						LocMessages:Debug("Not sent: chat output disabled or not in a group")
 					end
 
-					if LocMessages:GetConfig("showlocemote", true) and LocMessages:AllowedTo() and not IsChatMessagingLocked() then
-						if C_ChatInfo and C_ChatInfo.PerformEmote then
-							C_ChatInfo.PerformEmote("helpme")
-						else
-							DoEmote("helpme")
-						end
-					end
+					SendHelpEmote()
 				else
 					LocMessages:Debug(format("Skipped: type %s disabled, turned off or repeated", LocMessages:DebugValue(loctype)))
 				end
