@@ -1,10 +1,11 @@
 local AddonName, LocMessages = ...
 local locset = nil
-local DEFAULT_WIDTH = 640
+local DEFAULT_WIDTH = 680
 local DEFAULT_HEIGHT = 520
 local DEFAULT_PREFIX = LocMessages.DEFAULT_PREFIX or "[LOC]"
 local ADDED = "2026-12-01"
 local PROFILE_ADDED = "2026-12-13"
+local UI_ADDED = "2026-12-28"
 local LANGUAGES = {{"English", "enUS"}, {"Deutsch", "deDE"}, {"Español (España)", "esES"}, {"Español (México)", "esMX"}, {"Français", "frFR"}, {"Italiano", "itIT"}, {"한국어", "koKR"}, {"Português (Brasil)", "ptBR"}, {"Русский", "ruRU"}, {"简体中文", "zhCN"}, {"繁體中文", "zhTW"}}
 local languageNames = {}
 for _, info in ipairs(LANGUAGES) do
@@ -41,11 +42,7 @@ function LocMessages:SetLanguage(lang)
 end
 
 function LocMessages:RefreshLanguage()
-	if locset ~= nil then
-		locset:RefreshLanguage()
-		if locset.locRefreshLanguageButton then locset.locRefreshLanguageButton() end
-	end
-
+	if locset ~= nil then locset:RefreshLanguage() end
 	if LocMessages.WhatsNew then LocMessages.WhatsNew:RefreshLanguage() end
 	if profileDialog and profileDialog:IsShown() then profileDialog:RefreshLanguage() end
 end
@@ -58,64 +55,6 @@ function LocMessages:RefreshSettingsUI()
 	for _, fn in ipairs(profileRefreshers) do
 		fn()
 	end
-end
-
-local function LanguageMenu(_, root)
-	root:CreateTitle(LocMessages:Trans("LID_LANGUAGE"))
-	for _, info in ipairs(LANGUAGES) do
-		local lang = info[2]
-		root:CreateRadio(format("%s (%s)", info[1], lang), function() return LocMessages:GetLanguage() == lang end, function() LocMessages:SetLanguage(lang) end)
-	end
-end
-
-function LocMessages:AddLanguageButton(win)
-	local parent = win.titleBar or win
-	local button
-	if LocMessages:GetWoWBuild() == "RETAIL" and LocMessages:CheckTemplates("WowStyle1DropdownTemplate") then
-		button = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
-		button:SetScale(0.8)
-		button:SetSize(162.5, 25)
-		button:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, -1.25)
-		button:SetSelectionText(function() return languageNames[LocMessages:GetLanguage()] end)
-		button:SetTooltip(function(tooltip) tooltip:SetText(LocMessages:Trans("LID_LANGUAGE")) end)
-		button:SetupMenu(LanguageMenu)
-	else
-		button = LocMessages:CreateButton(nil, parent)
-		button:SetSize(130, 20)
-		button:SetPoint("TOPLEFT", parent, "TOPLEFT", 7, -2)
-		button.Arrow = button:CreateTexture(nil, "OVERLAY")
-		button.Arrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
-		button.Arrow:SetSize(16, 16)
-		button.Arrow:SetPoint("RIGHT", button, "RIGHT", -2, 0)
-		button:SetScript("OnClick", function(sel)
-			if MenuUtil and MenuUtil.CreateContextMenu then
-				MenuUtil.CreateContextMenu(sel, LanguageMenu)
-			else
-				local current = 1
-				for index, info in ipairs(LANGUAGES) do
-					if info[2] == LocMessages:GetLanguage() then current = index end
-				end
-
-				LocMessages:SetLanguage(LANGUAGES[current % #LANGUAGES + 1][2])
-			end
-		end)
-
-		button:SetScript("OnEnter", function(sel)
-			GameTooltip:SetOwner(sel, "ANCHOR_RIGHT")
-			GameTooltip:SetText(LocMessages:Trans("LID_LANGUAGE"))
-			GameTooltip:Show()
-		end)
-
-		button:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	end
-
-	local function RefreshButton()
-		button:SetText(languageNames[LocMessages:GetLanguage()])
-	end
-
-	RefreshButton()
-	win.Language = button
-	return RefreshButton
 end
 
 function LocMessages:ToggleSettings()
@@ -180,6 +119,7 @@ local function OpenDynamicMenu(anchor, titleText, items, onSelect, width)
 		local bg = dynamicPopupList:CreateTexture(nil, "BACKGROUND")
 		bg:SetAllPoints(dynamicPopupList)
 		UI:SetSolidColor(bg, 0.05, 0.05, 0.05, 0.95)
+		dynamicPopupList.bg = bg
 		local scroll = CreateFrame("ScrollFrame", "LossOfControlMessagesProfileMenuScroll", dynamicPopupList)
 		scroll:SetPoint("TOPLEFT", dynamicPopupList, "TOPLEFT", 2, -2)
 		scroll:SetPoint("BOTTOMRIGHT", dynamicPopupList, "BOTTOMRIGHT", -2, 2)
@@ -194,6 +134,12 @@ local function OpenDynamicMenu(anchor, titleText, items, onSelect, width)
 			local offset = math.min(maxRange, math.max(0, sel:GetVerticalScroll() - delta * itemHeight))
 			sel:SetVerticalScroll(offset)
 		end)
+	end
+
+	local p = UI:GetPalette(locset)
+	if dynamicPopupList.bg then
+		local bgCol = p.native and {0.05, 0.05, 0.05, 0.95} or (p.cardBg or p.windowBg)
+		UI:SetSolidColor(dynamicPopupList.bg, unpack(bgCol))
 	end
 
 	dynamicPopupList.owner = anchor
@@ -223,7 +169,11 @@ local function OpenDynamicMenu(anchor, titleText, items, onSelect, width)
 		row:SetSize(listWidth - 4, itemHeight)
 		row:SetPoint("TOPLEFT", dynamicPopupList.content, "TOPLEFT", 0, -(i - 1) * itemHeight)
 		local label = item.label
-		if item.checked then label = "|cff66ccff" .. label .. "|r" end
+		if item.checked then
+			row.Label:SetTextColor(unpack(p.textActive or p.accent))
+		else
+			row.Label:SetTextColor(unpack(p.text))
+		end
 		row.Label:SetText(label)
 		local val = item.value
 		row:SetScript("OnClick", function()
@@ -296,6 +246,46 @@ local function EnsureProfileDialog()
 	cancelBtn:SetPoint("BOTTOMLEFT", dlg, "BOTTOM", 6, 14)
 	cancelBtn:SetScript("OnClick", function() dlg:Hide() end)
 	dlg.cancelBtn = cancelBtn
+
+	if locset then
+		if locset.SkinButton then
+			locset:SkinButton(okBtn)
+			locset:SkinButton(cancelBtn)
+		end
+		if locset.SkinEditBox then locset:SkinEditBox(editBox, false) end
+	end
+
+	dlg.modernBg = dlg:CreateTexture(nil, "BACKGROUND", nil, -6)
+	dlg.modernBg:SetAllPoints(dlg)
+	dlg.modernBg:Hide()
+	dlg.modernEdges = {}
+	for _, def in ipairs({{"TOPLEFT", "TOPRIGHT", nil, 1}, {"BOTTOMLEFT", "BOTTOMRIGHT", nil, 1}, {"TOPLEFT", "BOTTOMLEFT", 1, nil}, {"TOPRIGHT", "BOTTOMRIGHT", 1, nil}}) do
+		local edge = dlg:CreateTexture(nil, "BORDER")
+		edge:SetPoint(def[1], dlg, def[1], 0, 0)
+		edge:SetPoint(def[2], dlg, def[2], 0, 0)
+		if def[3] then edge:SetWidth(def[3]) end
+		if def[4] then edge:SetHeight(def[4]) end
+		edge:Hide()
+		tinsert(dlg.modernEdges, edge)
+	end
+
+	function dlg:ApplyTheme()
+		local p = LocMessages.UI:GetPalette(locset)
+		local modern = p.native ~= true
+		for _, key in ipairs({"Bg", "TitleBg", "TopTileStreaks", "NineSlice", "Inset", "InsetBg"}) do
+			if dlg[key] and dlg[key].SetAlpha then dlg[key]:SetAlpha(modern and 0 or 1) end
+		end
+		dlg.modernBg:SetShown(modern)
+		for _, edge in ipairs(dlg.modernEdges) do
+			edge:SetShown(modern)
+			if modern then LocMessages.UI:SetSolidColor(edge, unpack(p.windowBorder)) end
+		end
+		if modern then LocMessages.UI:SetSolidColor(dlg.modernBg, unpack(p.windowBg)) end
+		prompt:SetTextColor(unpack(modern and p.text or {1, 0.82, 0}))
+		title:SetTextColor(unpack(modern and (p.title or p.textActive) or {1, 0.82, 0}))
+	end
+
+	dlg:ApplyTheme()
 
 	local function Submit()
 		if not dlg.onConfirm then
@@ -397,6 +387,7 @@ local function AddDynamicDropdown(opts)
 	holder.Label:SetPoint("LEFT", button, "RIGHT", 8, 0)
 	holder.Label:SetText(LocMessages:Trans(opts.label))
 	holder.control = button
+	if locset.SkinDropdown then locset:SkinDropdown(button) end
 
 	button:SetScript("OnClick", function(sel)
 		local items = opts.getItems()
@@ -435,11 +426,14 @@ local function AddDynamicDropdown(opts)
 	function holder:SetEnabled(enabled)
 		enabled = enabled ~= false
 		button:SetEnabled(enabled)
-		if enabled then
-			holder.Label:SetFontObject("GameFontNormal")
-		else
-			holder.Label:SetFontObject("GameFontDisable")
-		end
+		local p = UI:GetPalette(locset)
+		holder.Label:SetTextColor(unpack(enabled and (p.labelText or p.text) or p.disabled))
+	end
+
+	function holder:ApplyTheme(p)
+		p = p or UI:GetPalette(locset)
+		local enabled = button:IsEnabled() ~= false
+		holder.Label:SetTextColor(unpack(enabled and (p.labelText or p.text) or p.disabled))
 	end
 
 	local setting = {
@@ -548,6 +542,7 @@ local function AddProfileActions()
 		btn:SetHeight(UI.ROW)
 		btn.def = def
 		btn:SetScript("OnClick", function(sel) def.onClick(sel) end)
+		if locset.SkinButton then locset:SkinButton(btn) end
 		tinsert(buttons, btn)
 	end
 
@@ -616,13 +611,15 @@ local function AddProfileActions()
 	return holder
 end
 
-local function AddCategory(key, label, level, collapsed)
+local function AddCategory(key, label, level, collapsed, navIcon, navSection)
 	locset:AddCategory({
 		["label"] = label or ("LID_" .. key),
 		["key"] = key,
 		["search"] = key,
 		["level"] = level,
-		["collapsed"] = collapsed
+		["collapsed"] = collapsed,
+		["navIcon"] = navIcon,
+		["navSection"] = navSection
 	})
 end
 
@@ -665,17 +662,29 @@ end
 
 function LocMessages:InitSetting()
 	LocMessages:InitProfiles()
+	LocMessages:InitAddonDesign({
+		["getDB"] = function()
+			LOCTAB = LOCTAB or {}
+			return LOCTAB
+		end,
+		["default"] = "modern",
+		["onChange"] = function()
+			if profileDialog and profileDialog.ApplyTheme then profileDialog:ApplyTheme() end
+		end
+	})
 	LocMessages:InitWhatsNew()
 	wipe(settingRefreshers)
 	wipe(profileRefreshers)
 	locset = LocMessages:CreateUIWindow({
 		["name"] = "LossOfControlMessagesSettings",
 		["pTab"] = {"CENTER"},
-		["width"] = LocMessages:GetConfig("WINDOWWIDTH", DEFAULT_WIDTH),
+		["width"] = math.max(LocMessages:GetConfig("WINDOWWIDTH", DEFAULT_WIDTH), 600),
 		["height"] = LocMessages:GetConfig("WINDOWHEIGHT", DEFAULT_HEIGHT),
-		["minWidth"] = 460,
-		["minHeight"] = 240,
-		["navigation"] = true,
+		["minWidth"] = 600,
+		["minHeight"] = 300,
+		["navigation"] = "pages",
+		["navWidth"] = 192,
+		["design"] = LocMessages:GetDesign(),
 		["onResize"] = function(width, height)
 			LOCTABPC["WINDOWWIDTH"] = width
 			LOCTABPC["WINDOWHEIGHT"] = height
@@ -689,23 +698,78 @@ function LocMessages:InitSetting()
 		if profileDialog then profileDialog:Hide() end
 	end)
 
-	locset.locRefreshLanguageButton = LocMessages:AddLanguageButton(locset)
 	locset:SuspendLayout()
 	locset:AddSearch()
 	locset:AddDiscordFooter("https://discord.gg/erdUqggk2P")
-	AddCategory("GENERAL")
-	AddCheckbox("MMBTN", true, function(value)
-		if value then
-			LocMessages:ShowMMBtn("LocMessages")
-		else
-			LocMessages:HideMMBtn("LocMessages")
-		end
-	end)
+	AddCategory("LOCTYPES", nil, 1, nil, "Interface\\Icons\\Spell_Frost_Stun", "LID_NAV_FEATURES")
+	for _, loctype in ipairs(LOCTypes) do
+		AddCheckbox(string.lower(loctype), true)
+	end
 
-	if LocMessages.WhatsNew then LocMessages.WhatsNew:AddSettingsCheckbox(locset, ADDED) end
+	AddCategory("VISIBILITY", nil, 1, nil, "Interface\\Icons\\Spell_Shadow_DetectLesserInvisibility", "LID_NAV_FILTERS")
+	AddCheckbox("showinarenas", true)
+	AddCheckbox("showinbgs", false)
+	AddCheckbox("showinraids", false)
+	AddCheckbox("showoutsideofinstance", false)
+	if UnitGroupRolesAssigned and LocMessages:GetWoWBuildNr() > 19999 then
+		AddCategory("ROLES", nil, 2)
+		AddCheckbox("showashealer", true)
+		AddCheckbox("showasdamager", false)
+		AddCheckbox("showastank", false)
+	end
 
+	AddCategory("OUTPUT", nil, 1, nil, "Interface\\Icons\\INV_Misc_Horn_02", "LID_NAV_CHAT")
 	AddCheckbox("printnothing", false)
-	AddCategory("PROFILES")
+	AddCheckbox("showlocchat", true)
+	AddCheckbox("showlocemote", true)
+	AddCheckbox("showdispelltype", true)
+	local secretCB = AddCheckbox("showsecretfallback", false, function() locset:UpdateDependencies() end)
+	local secretBox = AddEditbox("secretfallbacktext", "", nil, nil, 100, ADDED)
+	locset:AddRequirement(secretBox, secretCB)
+	locset:AddDependency(secretBox, function() return LocMessages:GetConfig("showsecretfallback", false) == true end)
+	tinsert(settingRefreshers, function() locset:UpdateDependencies() end)
+	AddCheckbox("showinenglishonly", false)
+	local channelDD = locset:AddDropdown({
+		["label"] = "LID_channelchat",
+		["search"] = "channelchat",
+		["value"] = LocMessages:GetConfig("channelchat", "AUTO"),
+		["choices"] = {
+			{
+				["value"] = "AUTO",
+				["label"] = "LID_tAUTO"
+			},
+			{
+				["value"] = "PARTY",
+				["label"] = "LID_tPARTY"
+			},
+			{
+				["value"] = "RAID",
+				["label"] = "LID_tRAID"
+			},
+			{
+				["value"] = "RAID_WARNING",
+				["label"] = "LID_tRAID_WARNING"
+			},
+			{
+				["value"] = "INSTANCE_CHAT",
+				["label"] = "LID_tINSTANCE_CHAT"
+			},
+			{
+				["value"] = "YELL",
+				["label"] = "LID_tYELL"
+			},
+			{
+				["value"] = "SAY",
+				["label"] = "LID_tSAY"
+			},
+		},
+		["func"] = function(value) LocMessages:SetConfig("channelchat", value) end
+	})
+
+	tinsert(settingRefreshers, function() channelDD:SetValue(LocMessages:GetConfig("channelchat", "AUTO")) end)
+	AddAffixes("prefix", DEFAULT_PREFIX, "LID_prefix")
+	AddAffixes("suffix", "", "LID_suffix")
+	AddCategory("PROFILES", nil, 1, nil, "Interface\\Icons\\INV_Misc_Book_09", "LID_NAV_PROFILES")
 	AddDynamicDropdown({
 		["label"] = "LID_PROFILEACTIVE",
 		["search"] = "profiles active profile",
@@ -773,76 +837,38 @@ function LocMessages:InitSetting()
 		end,
 	})
 
-	AddCategory("LOCTYPES")
-	for _, loctype in ipairs(LOCTypes) do
-		AddCheckbox(string.lower(loctype), true)
-	end
-
-	AddCategory("VISIBILITY")
-	AddCheckbox("showinarenas", true)
-	AddCheckbox("showinbgs", false)
-	AddCheckbox("showinraids", false)
-	AddCheckbox("showoutsideofinstance", false)
-	if UnitGroupRolesAssigned and LocMessages:GetWoWBuildNr() > 19999 then
-		AddCategory("ROLES", nil, 2)
-		AddCheckbox("showashealer", true)
-		AddCheckbox("showasdamager", false)
-		AddCheckbox("showastank", false)
-	end
-
-	AddCategory("OUTPUT")
-	AddCheckbox("showlocchat", true)
-	AddCheckbox("showlocemote", true)
-	AddCheckbox("showdispelltype", true)
-	AddCheckbox("showsecretfallback", false)
-	AddEditbox("secretfallbacktext", "", nil, nil, 100, ADDED)
-	AddCheckbox("showinenglishonly", false)
-	local channelDD = locset:AddDropdown({
-		["label"] = "LID_channelchat",
-		["search"] = "channelchat",
-		["value"] = LocMessages:GetConfig("channelchat", "AUTO"),
-		["choices"] = {
-			{
-				["value"] = "AUTO",
-				["label"] = "LID_tAUTO"
-			},
-			{
-				["value"] = "PARTY",
-				["label"] = "LID_tPARTY"
-			},
-			{
-				["value"] = "RAID",
-				["label"] = "LID_tRAID"
-			},
-			{
-				["value"] = "RAID_WARNING",
-				["label"] = "LID_tRAID_WARNING"
-			},
-			{
-				["value"] = "INSTANCE_CHAT",
-				["label"] = "LID_tINSTANCE_CHAT"
-			},
-			{
-				["value"] = "YELL",
-				["label"] = "LID_tYELL"
-			},
-			{
-				["value"] = "SAY",
-				["label"] = "LID_tSAY"
-			},
-		},
-		["func"] = function(value) LocMessages:SetConfig("channelchat", value) end
+	AddCategory("GENERAL", "LID_GENERAL", 1, nil, "Interface\\Icons\\Trade_Engineering", "LID_NAV_ADDON")
+	locset:AddAddonGeneralSettings({
+		["getDB"] = function()
+			LOCTAB = LOCTAB or {}
+			return LOCTAB
+		end,
+		["designAdded"] = UI_ADDED,
+		["mmBtnName"] = "LocMessages",
+		["mmBtnKey"] = "MMBTN",
+		["mmBtnDefault"] = true,
+		["getMMBtn"] = function() return LocMessages:GetConfig("MMBTN", true) end,
+		["setMMBtn"] = function(value)
+			LocMessages:SetConfig("MMBTN", value)
+			if value then
+				LocMessages:ShowMMBtn("LocMessages")
+			else
+				LocMessages:HideMMBtn("LocMessages")
+			end
+		end,
+		["compAdded"] = UI_ADDED,
+		["whatsNew"] = LocMessages.WhatsNew,
+		["whatsNewAdded"] = ADDED
 	})
-
-	tinsert(settingRefreshers, function() channelDD:SetValue(LocMessages:GetConfig("channelchat", "AUTO")) end)
-	AddAffixes("prefix", DEFAULT_PREFIX, "LID_prefix")
-	AddAffixes("suffix", "", "LID_suffix")
+	locset:UpdateDependencies()
 	locset:ResumeLayout()
 	LocMessages:AddSlash("loc", LocMessages.ToggleSettings)
 	LocMessages:AddSlash("locm", LocMessages.ToggleSettings)
 	LocMessages:AddSlash("locmsg", LocMessages.ToggleSettings)
 	LocMessages:AddSlash("locmessages", LocMessages.ToggleSettings)
-	C_Timer.After(2, function() LocMessages.WhatsNew:ShowIfNew() end)
+	C_Timer.After(2, function()
+		if not InCombatLockdown() and LocMessages.WhatsNew then LocMessages.WhatsNew:ShowIfNew() end
+	end)
 end
 
 function LocMessages:GetSettingsTitle()
@@ -858,8 +884,7 @@ function LocMessages:InitWhatsNew()
 		["title"] = LocMessages:GetSettingsTitle(),
 		["db"] = LOCTABPC["WHATSNEW"],
 		["since"] = ADDED,
-		["getSettings"] = function() return locset end,
-		["addLanguageButton"] = function(win) return LocMessages:AddLanguageButton(win) end
+		["getSettings"] = function() return locset end
 	})
 end
 
@@ -894,7 +919,8 @@ function frame:OnEvent(event, addonName, ...)
 				LocMessages:HideMMBtn("LocMessages")
 				LocMessages:RefreshSettingsUI()
 			end,
-			["dbkey"] = "MMBTN"
+			["dbkey"] = "MMBTN",
+			["addoncompEnabled"] = LOCTAB["ADDONCOMPARTMENT"] ~= false
 		})
 	elseif event == "PLAYER_LOGIN" and not LOCloaded then
 		frame:UnregisterEvent("PLAYER_LOGIN")

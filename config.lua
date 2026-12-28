@@ -5,6 +5,8 @@ LocMessages.LOCTYPES = LOCTYPES
 LocMessages.DEFAULT_PREFIX = DEFAULT_PREFIX
 
 local GLOBAL_KEYS = {
+	["ADDONCOMPARTMENT"] = true,
+	["DESIGN"] = true,
 	["MMBTN"] = true,
 }
 
