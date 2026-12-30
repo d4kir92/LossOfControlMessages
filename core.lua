@@ -92,17 +92,17 @@ local function CanSendInContext(inInstance, debugPrefix)
 		return false
 	end
 
-	if UnitGroupRolesAssigned and LocMessages:GetWoWBuildNr() > 19999 then
+	if UnitGroupRolesAssigned and (LocMessages:GetWoWBuildNr() > 19999 or (LocMessages.IsForever and LocMessages:IsForever())) then
 		local role = UnitGroupRolesAssigned("PLAYER")
 		if role == "HEALER" and not LocMessages:GetConfig("showashealer", true) then
 			if debugPrefix then LocMessages:Debug(debugPrefix .. ": disabled for role HEALER") end
 
 			return false
-		elseif role == "DAMAGER" and not LocMessages:GetConfig("showasdamager", false) then
+		elseif role == "DAMAGER" and not LocMessages:GetConfig("showasdamager", true) then
 			if debugPrefix then LocMessages:Debug(debugPrefix .. ": disabled for role DAMAGER") end
 
 			return false
-		elseif role == "TANK" and not LocMessages:GetConfig("showastank", false) then
+		elseif role == "TANK" and not LocMessages:GetConfig("showastank", true) then
 			if debugPrefix then LocMessages:Debug(debugPrefix .. ": disabled for role TANK") end
 
 			return false
@@ -255,11 +255,20 @@ local function LOCGetAuraDispel(index)
 	return dispelType, spellId
 end
 
+local function PlainValue(value)
+	if value == nil or LocMessages:IsSecret(value) then return nil end
+
+	return value
+end
+
 local function LOCGetSchoolType(sid)
+	if sid == nil or LocMessages:IsSecret(sid) then return nil end
 	for i = 1, 6 do
 		local ok, dispelType, spellId = pcall(LOCGetAuraDispel, i)
 		if not ok then return nil end
-		if spellId and spellId == sid then return dispelType end
+		if spellId ~= nil and not LocMessages:IsSecret(spellId) and spellId == sid then
+			return PlainValue(dispelType)
+		end
 	end
 
 	return nil
@@ -285,8 +294,20 @@ local locsEng = {
 
 local locEng = "%s (For %i seconds)"
 local secretFallbackNext = 0
-function LocMessages:SendSecretFallback()
-	if not LocMessages:GetConfig("showsecretfallback", false) then
+local function FormatLOCMessage(text, duration)
+	if type(duration) == "number" then
+		if LocMessages:GetConfig("showinenglishonly", false) then
+			return string.format(locEng, text, LocMessages:MathR(duration, 1))
+		end
+
+		return string.format(LocMessages:Trans("LID_loctext"), text, LocMessages:MathR(duration, 1))
+	end
+
+	return text
+end
+
+function LocMessages:SendSecretFallback(readableText, readableDuration)
+	if not LocMessages:GetConfig("showsecretfallback", true) then
 		LocMessages:Debug("Skipped: generic message for secret data is disabled")
 
 		return
@@ -301,13 +322,17 @@ function LocMessages:SendSecretFallback()
 
 	secretFallbackNext = GetTime() + 5
 	if LocMessages:GetConfig("showlocchat", true) and LocMessages:AllowedTo() then
-		local customText = LocMessages:GetConfig("secretfallbacktext", "")
-		if type(customText) == "string" and strtrim(customText) ~= "" then
-			LocMessages:ToCurrentChat(strtrim(customText))
-		elseif LocMessages:GetConfig("showinenglishonly", false) then
-			LocMessages:ToCurrentChat("Lost control!")
+		if type(readableText) == "string" and strtrim(readableText) ~= "" then
+			LocMessages:ToCurrentChat(FormatLOCMessage(strtrim(readableText), readableDuration))
 		else
-			LocMessages:ToCurrentChat(LocMessages:Trans("LID_locsecret"))
+			local customText = LocMessages:GetConfig("secretfallbacktext", "")
+			if type(customText) == "string" and strtrim(customText) ~= "" then
+				LocMessages:ToCurrentChat(strtrim(customText))
+			elseif LocMessages:GetConfig("showinenglishonly", false) then
+				LocMessages:ToCurrentChat("Lost control!")
+			else
+				LocMessages:ToCurrentChat(LocMessages:Trans("LID_locsecret"))
+			end
 		end
 	end
 
@@ -321,19 +346,30 @@ f_loc:SetScript(
 	"OnEvent",
 	function(self, event, unitToken, eventIndex, ...)
 		local loctype, text, duration, spellID, dispelType
-		-- fix for old one
 		if eventIndex == nil then
 			eventIndex = unitToken
 		end
 
 		if eventIndex == nil then return end
+		if LocMessages:IsSecret(eventIndex) then
+			LocMessages:Debug("Loss of control eventIndex is secret")
+			LocMessages:SendSecretFallback()
+
+			return
+		end
+
 		if C_LossOfControl then
 			if C_LossOfControl.GetEventInfo ~= nil then
-				loctype, spellID, text, _, _, _, duration, _, _, _ = C_LossOfControl.GetEventInfo(eventIndex) --C_LossOfControl.GetEventInfo(id)
+				loctype, spellID, text, _, _, _, duration, _, _, _ = C_LossOfControl.GetEventInfo(eventIndex)
 			elseif C_LossOfControl.GetActiveLossOfControlData ~= nil or nil then
-				if unitToken ~= "player" then return end
+				if LocMessages:IsSecret(unitToken) or unitToken ~= "player" then return end
 				local tab = C_LossOfControl.GetActiveLossOfControlData(eventIndex)
-				if tab ~= nil then
+				if LocMessages:IsSecret(tab) then
+					LocMessages:Debug("Loss of control table is secret")
+					LocMessages:SendSecretFallback()
+
+					return
+				elseif tab ~= nil then
 					loctype = tab["locType"]
 					text = tab["displayText"]
 					duration = tab["duration"]
@@ -349,15 +385,28 @@ f_loc:SetScript(
 		end
 
 		LocMessages:Debug(format("%s type=%s text=%s duration=%s spellID=%s", event, LocMessages:DebugValue(loctype), LocMessages:DebugValue(text), LocMessages:DebugValue(duration), LocMessages:DebugValue(spellID)))
-		if LocMessages:IsSecret(loctype) or LocMessages:IsSecret(text) or LocMessages:IsSecret(duration) or LocMessages:IsSecret(spellID) then
-			LocMessages:Debug("Loss of control data is secret")
-			LocMessages:SendSecretFallback()
+		local hadSecret = LocMessages:IsSecret(loctype) or LocMessages:IsSecret(text) or LocMessages:IsSecret(duration) or LocMessages:IsSecret(spellID)
+		loctype = PlainValue(loctype)
+		text = PlainValue(text)
+		duration = PlainValue(duration)
+		spellID = PlainValue(spellID)
+		if loctype == nil then
+			if hadSecret then
+				LocMessages:Debug("Loss of control type is secret")
+				LocMessages:SendSecretFallback(text, duration)
+			end
 
 			return
 		end
 
 		dispelType = LOCGetSchoolType(spellID)
-		if LocMessages:GetConfig("showinenglishonly", false) and text ~= nil and loctype ~= nil then
+		if text == nil then
+			if LocMessages:GetConfig("showinenglishonly", false) and locsEng[loctype] then
+				text = locsEng[loctype]
+			elseif locsEng[loctype] then
+				text = LocMessages:Trans("LID_" .. string.lower(loctype))
+			end
+		elseif LocMessages:GetConfig("showinenglishonly", false) then
 			if locsEng[loctype] then
 				if dispelType ~= nil then
 					dispelType = locsEng[loctype]
@@ -369,7 +418,7 @@ f_loc:SetScript(
 			end
 		end
 
-		if loctype ~= nil and duration ~= nil then
+		if text ~= nil then
 			if dispelType ~= nil and string.lower(text) ~= string.lower(dispelType) then
 				dispelType = string.upper(dispelType)
 				if LocMessages:GetConfig("showdispelltype", true) then
@@ -377,8 +426,8 @@ f_loc:SetScript(
 				end
 			end
 
-			if tContains(LOCTypes, loctype) and duration ~= nil then
-				-- Safe LOCTYPE
+			if tContains(LOCTypes, loctype) then
+				local cooldown = type(duration) == "number" and duration or 5
 				if locs[text] ~= nil then
 					if locs[text] < GetTime() then
 						locs[text] = nil
@@ -388,11 +437,11 @@ f_loc:SetScript(
 						return
 					end
 				else
-					locs[text] = GetTime() + duration
+					locs[text] = GetTime() + cooldown
 				end
 
-				if text and (not self.past[text] or GetTime() > self.past[text]) and LocMessages:GetConfig(string.lower(loctype), false) and not LocMessages:GetConfig("printnothing", false) and loctype ~= "NONE" then
-					self.past[text] = GetTime() + duration
+				if (not self.past[text] or GetTime() > self.past[text]) and LocMessages:GetConfig(string.lower(loctype), true) and not LocMessages:GetConfig("printnothing", false) and loctype ~= "NONE" then
+					self.past[text] = GetTime() + cooldown
 					if LocMessages:GetConfig("showlocchat", true) and LocMessages:AllowedTo() then
 						local loctypePrefix = LocMessages:GetConfig("prefix_" .. loctype, "")
 						if loctypePrefix ~= "" then
@@ -404,11 +453,7 @@ f_loc:SetScript(
 							text = text .. " " .. loctypeSuffix
 						end
 
-						if LocMessages:GetConfig("showinenglishonly", false) then
-							LocMessages:ToCurrentChat(string.format(locEng, text, LocMessages:MathR(duration, 1)))
-						else
-							LocMessages:ToCurrentChat(string.format(LocMessages:Trans("LID_loctext"), text, LocMessages:MathR(duration, 1)))
-						end
+						LocMessages:ToCurrentChat(FormatLOCMessage(text, duration))
 					else
 						LocMessages:Debug("Not sent: chat output disabled or not in a group")
 					end

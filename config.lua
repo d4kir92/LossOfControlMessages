@@ -27,9 +27,9 @@ local PROFILE_DEFAULTS = {
 	["prefix"] = DEFAULT_PREFIX,
 	["printnothing"] = false,
 	["secretfallbacktext"] = "",
-	["showasdamager"] = false,
+	["showasdamager"] = true,
 	["showashealer"] = true,
-	["showastank"] = false,
+	["showastank"] = true,
 	["showdispelltype"] = true,
 	["showinarenas"] = true,
 	["showinbgs"] = false,
@@ -38,7 +38,7 @@ local PROFILE_DEFAULTS = {
 	["showlocchat"] = true,
 	["showlocemote"] = true,
 	["showoutsideofinstance"] = false,
-	["showsecretfallback"] = false,
+	["showsecretfallback"] = true,
 	["suffix"] = "",
 }
 

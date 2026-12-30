@@ -711,11 +711,11 @@ function LocMessages:InitSetting()
 	AddCheckbox("showinbgs", false)
 	AddCheckbox("showinraids", false)
 	AddCheckbox("showoutsideofinstance", false)
-	if UnitGroupRolesAssigned and LocMessages:GetWoWBuildNr() > 19999 then
+	if UnitGroupRolesAssigned and (LocMessages:GetWoWBuildNr() > 19999 or (LocMessages.IsForever and LocMessages:IsForever())) then
 		AddCategory("ROLES", nil, 2)
 		AddCheckbox("showashealer", true)
-		AddCheckbox("showasdamager", false)
-		AddCheckbox("showastank", false)
+		AddCheckbox("showasdamager", true)
+		AddCheckbox("showastank", true)
 	end
 
 	AddCategory("OUTPUT", nil, 1, nil, "Interface\\Icons\\INV_Misc_Horn_02", "LID_NAV_CHAT")
@@ -723,10 +723,10 @@ function LocMessages:InitSetting()
 	AddCheckbox("showlocchat", true)
 	AddCheckbox("showlocemote", true)
 	AddCheckbox("showdispelltype", true)
-	local secretCB = AddCheckbox("showsecretfallback", false, function() locset:UpdateDependencies() end)
+	local secretCB = AddCheckbox("showsecretfallback", true, function() locset:UpdateDependencies() end)
 	local secretBox = AddEditbox("secretfallbacktext", "", nil, nil, 100, ADDED)
 	locset:AddRequirement(secretBox, secretCB)
-	locset:AddDependency(secretBox, function() return LocMessages:GetConfig("showsecretfallback", false) == true end)
+	locset:AddDependency(secretBox, function() return LocMessages:GetConfig("showsecretfallback", true) == true end)
 	tinsert(settingRefreshers, function() locset:UpdateDependencies() end)
 	AddCheckbox("showinenglishonly", false)
 	local channelDD = locset:AddDropdown({
